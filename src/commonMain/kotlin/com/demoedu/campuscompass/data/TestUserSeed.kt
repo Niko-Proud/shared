@@ -14,6 +14,7 @@ suspend fun ensureTestUser(database: CampusDatabase) {
     if (existingUser == null) {
         database.userDao().insertUser(UserEntity(username = testUsername, password = testPassword))
     } else if (existingUser.password != testPassword) {
+
         // Only the predictable development account is repaired; user-created accounts remain untouched.
         database.userDao().updatePassword(existingUser.usrId, testPassword)
     }
@@ -47,6 +48,7 @@ private data class SeedResource(
 
 private const val campusMapUrl = "https://csumb.edu/media/csumb/documents/external---public-viewable/forms/administration/CampusMapUpdated_ACE.pdf"
 private const val libraryUrl = "https://csumb.edu/library/"
+private const val clcUrl = "https://csumb.edu/academics/academic-resources/clc/"
 private const val healthUrl = "https://csumb.edu/health/"
 private const val studentUnionUrl = "https://csumb.edu/osu/services-resources/"
 private const val mpcMapsUrl = "https://www.mpc.edu/campus-life/coming-to-campus/campus-maps.html"
@@ -97,6 +99,7 @@ private val weekdayHours = List(5) { "8:00 AM–5:00 PM" } + listOf("Closed", "C
  * https://csumb.edu/library/, and https://csumb.edu/health/medical-services/.
  */
 suspend fun ensureCampusResources(database: CampusDatabase) {
+    database.seedRepairDao().repairTag("csumb-12-cooperative-learning-center", "csumb-508-cooperative-learning-center")
     ensureCampusDirectoryResources(database, "csumb", campusMapResources)
 }
 
@@ -119,6 +122,7 @@ suspend fun ensureMpcResources(database: CampusDatabase) {
  * https://www.cabrillo.edu/student-health-services/, and https://www.cabrillo.edu/tutoring-and-academic-support/.
  */
 suspend fun ensureCabrilloResources(database: CampusDatabase) {
+    database.seedRepairDao().repairTag("cabrillo-aptos-1000-tutoring-hub", "cabrillo-aptos-600-tutoring-hub")
     ensureCampusDirectoryResources(database, "cabrillo", cabrilloResources)
 }
 
@@ -127,6 +131,7 @@ suspend fun ensureCabrilloResources(database: CampusDatabase) {
  * A map label is still useful when no dedicated service page exists, so these records keep
  * nullable officialUrl values instead of redirecting students to a guessed department page.
  */
+
 /** Writes only Gavilan's Gilroy catalog, keeping its map labels and source links together. */
 suspend fun ensureGavilanResources(database: CampusDatabase) {
     ensureCampusDirectoryResources(database, "gavilan", gavilanResources)
@@ -144,8 +149,8 @@ suspend fun ensureUscResources(database: CampusDatabase) {
 
 /**
  * Shared idempotent writer for every institution catalog. The stable source key and map label
- * form the resource tag, so relaunches update metadata without duplicating rows. The blank
- * CSUMB campus key preserves the original CSUMB tags already used by existing local databases.
+ * form the resource key, so relaunches update metadata without duplicating rows. The blank
+ * CSUMB campus key preserves the original CSUMB keys already used by existing local databases.
  */
 private suspend fun ensureCampusDirectoryResources(
     database: CampusDatabase,
@@ -153,34 +158,43 @@ private suspend fun ensureCampusDirectoryResources(
     resources: List<CampusSeedRecord>,
 ) {
     resources.forEach { seed ->
-        // Include the source and campus key in the tag because building numbers are often reused
-        // across campuses. The tag is stable across launches and makes reseeding an update.
+
+        /*
+         * Include the source and campus key in the identity because building numbers are often
+         * reused across campuses. The key is stable across launches and makes reseeding an update.
+         */
         val campusPart = seed.campusKey.takeUnless { it.isBlank() }?.let { "$it-" } ?: ""
-        val tag = "$sourceKey-$campusPart${seed.number.lowercase()}-${seed.name.slug()}"
-        val existingId = database.campusResourceDao().getResourceIdByTag(tag)
+        val key = "$sourceKey-$campusPart${seed.number.lowercase()}-${seed.name.slug()}"
+        val existingId = database.campusResourceDao().getResourceIdByKey(key)
         val resource = CampusResourceEntity(
             resourceId = existingId ?: 0,
             campusName = seed.campusName,
             buildingName = seed.name,
             buildingNumber = seed.number,
             resourceType = seed.type,
-            resourceTag = tag,
+            resourceKey = key,
             description = seed.description.ifBlank { "${seed.type} resource at ${seed.campusName}: ${seed.name}." },
             imageResource = seed.imageResource,
             officialUrl = seed.officialUrl,
         )
         val resourceId = existingId ?: database.campusResourceDao().insertResource(resource)
         if (existingId != null) database.campusResourceDao().updateResource(resource)
-        // Seed aliases are authoritative for this local catalog. Replacing only this resource's
-        // aliases keeps reruns deterministic while leaving all other campus rows untouched.
+
+        /*
+         * Seed aliases are authoritative for this local catalog. Replacing only this resource's
+         * aliases keeps reruns deterministic while leaving all other campus rows untouched.
+         */
         database.campusResourceAliasDao().deleteAliasesForResource(resourceId)
         seed.aliases.distinct().filter { it.isNotBlank() }.forEach { alias ->
             database.campusResourceAliasDao().insertAlias(
                 CampusResourceAliasEntity(resourceId = resourceId, alias = alias),
             )
         }
-        // Hours are inserted only once so a later seed run does not erase locally maintained
-        // schedule changes. The resource metadata above is still refreshed on every run.
+
+        /*
+         * Hours are inserted only once so a later seed run does not erase locally maintained
+         * schedule changes. The resource metadata above is still refreshed on every run.
+         */
         if (database.resourceHoursDao().getHoursResourceId(resourceId) == null) {
             database.resourceHoursDao().insertHours(
                 ResourceHoursEntity(
@@ -199,15 +213,18 @@ private suspend fun ensureCampusDirectoryResources(
 }
 
 /**
- * Seeds map links separately so a future local map image can be added without changing resources.
+ * Seeds map metadata and bundled image references separately from building resources.
  * MPC currently publishes three location maps from one maps page, while CSUMB publishes its
  * campus map as a standalone PDF. Keeping the source URL here makes both cases interchangeable
  * to the map UI without copying map files into the database.
  */
 suspend fun ensureCampusMaps(database: CampusDatabase) {
     campusMaps.forEach { seed ->
-        // The unique campus/type index gives each map a stable logical key while allowing its
-        // image resource or official URL to be corrected safely on the next app launch.
+
+        /*
+         * The unique campus/type index gives each map a stable logical key while allowing its
+         * image resource or official URL to be corrected safely on the next app launch.
+         */
         val existingId = database.campusMapDao().getMapId(seed.campusName, seed.mapType)
         val map = CampusMapEntity(
             mapId = existingId ?: 0,
@@ -220,6 +237,33 @@ suspend fun ensureCampusMaps(database: CampusDatabase) {
         )
         if (existingId == null) database.campusMapDao().insertMap(map)
         else database.campusMapDao().updateMap(map)
+    }
+}
+
+/**
+ * Writes the curated marker list after resources and maps have been seeded.
+ * Coordinates describe the complete bundled PNG, including any borders or headings.
+ * Missing rows are skipped; call again after completing a partial seed to add their markers.
+ * Replaces placements for seed-owned resources on the bundled campus maps. Custom resources
+ * and other map types are preserved. Explicit key repairs run before resource seeding.
+ */
+suspend fun ensureCampusMapMarkers(database: CampusDatabase) {
+    val dao = database.campusMapMarkerDao()
+    dao.deleteInvalidMarkers()
+
+    // Enumerate the actual catalog, including resources whose seed marker was retired.
+    val catalogs = listOf(
+        "csumb" to campusMapResources, "mpc" to mpcResources, "cabrillo" to cabrilloResources,
+        "gavilan" to gavilanResources, "hartnell" to hartnellResources, "ucsc" to ucscResources,
+    )
+    for ((source, records) in catalogs) for (resource in records) {
+        val campusPart = resource.campusKey.takeUnless { it.isBlank() }?.let { "$it-" } ?: ""
+        val key = "$source-$campusPart${resource.number.lowercase()}-${resource.name.slug()}"
+        val resourceId = database.campusResourceDao().getResourceIdByKey(key) ?: continue
+        val mapId = database.campusMapDao().getMapId(resource.campusName, "Campus map") ?: continue
+        val markers = campusMapMarkerSeeds.filter { it.resourceKey == key && it.campusName == resource.campusName }
+            .map { CampusMapMarkerEntity(mapId, resourceId, it.normalizedX, it.normalizedY) }
+        dao.replaceSeedPlacements(resourceId, markers)
     }
 }
 
@@ -273,6 +317,13 @@ private data class CampusMapSeed(
     val imageResource: String? = null,
 )
 
+private data class CampusMapMarkerSeed(
+    val campusName: String,
+    val resourceKey: String,
+    val normalizedX: Double,
+    val normalizedY: Double,
+)
+
 private val mpcLibraryHours = listOf("8 AM–8 PM", "8 AM–8 PM", "8 AM–8 PM", "8 AM–8 PM", "8 AM–3 PM", "10 AM–2 PM", "See facility website")
 private val mpcHealthHours = listOf("8 AM–5 PM", "8 AM–5 PM", "8 AM–5 PM", "8 AM–5 PM", "8 AM–12 PM", "Closed", "Closed")
 private val mpcWeekdayHours = listOf("8 AM–5 PM", "8 AM–5 PM", "8 AM–5 PM", "8 AM–5 PM", "8 AM–12 PM", "Closed", "Closed")
@@ -323,7 +374,7 @@ private val cabrilloResources = listOf(
     CabrilloSeedResource("aptos", "Cabrillo Aptos Campus", "Computer Information Systems", "800", "Academic Building", null),
     CabrilloSeedResource("aptos", "Cabrillo Aptos Campus", "Cafeteria", "900", "Dining", null),
     CabrilloSeedResource("aptos", "Cabrillo Aptos Campus", "Swenson Library", "1000", "Library", cabrilloLibraryHoursUrl, hours = cabrilloLibraryHours, aliases = listOf("Library", "Learning Resources Center", "LRC", "Library and TLC")),
-    CabrilloSeedResource("aptos", "Cabrillo Aptos Campus", "Tutoring HUB", "1000", "Academic Support", cabrilloTutoringUrl, hours = cabrilloHubHours),
+    CabrilloSeedResource("aptos", "Cabrillo Aptos Campus", "Tutoring HUB", "600", "Academic Support", cabrilloTutoringUrl, hours = cabrilloHubHours),
     CabrilloSeedResource("aptos", "Cabrillo Aptos Campus", "STEM Center", "834", "Academic Support", cabrilloLearningCentersUrl),
     CabrilloSeedResource("aptos", "Cabrillo Aptos Campus", "Student Health Services", "912", "Health & Wellness", cabrilloHealthUrl, hours = cabrilloHealthHours),
     CabrilloSeedResource("aptos", "Cabrillo Aptos Campus", "Health & Wellness Center", "HW1", "Health & Wellness", cabrilloHealthUrl),
@@ -425,6 +476,42 @@ private val campusMaps = listOf(
     CampusMapSeed("UC Santa Cruz Main Campus", "UC Santa Cruz Campus Map", "Campus map", "Residential campus map with buildings, paths, shuttle stops, parking, and accessibility information.", ucscPrintableMapUrl, imageResource = "campus_map_ucsc"),
 )
 
+/*
+ * These positions use the center of the labeled building on each local PNG. They are deliberately
+ * kept separate from resource seeds: one map can host several student services in the same room,
+ * and a future map revision may need a new coordinate without changing the service identity.
+ * Location references: https://csumb.edu/academics/academic-resources/clc/,
+ * https://mpc.edu/student-support/academic-support/tutoring-centers/contact-and-hours.html,
+ * https://www.cabrillo.edu/tutoring-and-academic-support/tutoring-center/,
+ * https://www.gavilan.edu/student/learningcommons/index.php, and
+ * https://www.hartnell.edu/support/tutoring/drop-tutoring.html.
+ */
+private val campusMapMarkerSeeds = listOf(
+
+    // CSUMB CLC: Library, Building 508, Suite 2125, confirmed by the official CLC page.
+    CampusMapMarkerSeed("CSUMB Main Campus", "csumb-508-cooperative-learning-center", 610.0 / 998, 558.0 / 918),
+    CampusMapMarkerSeed("CSUMB Main Campus", "csumb-508-tanimura-antle-family-memorial-library", 610.0 / 998, 558.0 / 918),
+
+    // Building 506 is the labeled Business Information and Technology building on this PNG.
+    CampusMapMarkerSeed("CSUMB Main Campus", "csumb-506-business-information-and-technology", 565.0 / 998, 558.0 / 918),
+
+    // MPC's tutoring, reading/writing, math, and STEM centers are all in Building 16.
+    CampusMapMarkerSeed("MPC Monterey Campus", "mpc-monterey-16-tutoring-academic-success-center", 296.0 / 465, 342.0 / 773),
+    CampusMapMarkerSeed("MPC Monterey Campus", "mpc-monterey-16-reading-writing-center", 296.0 / 465, 342.0 / 773),
+    CampusMapMarkerSeed("MPC Monterey Campus", "mpc-monterey-16-math-learning-center", 296.0 / 465, 342.0 / 773),
+    CampusMapMarkerSeed("MPC Monterey Campus", "mpc-monterey-16-stem-tutoring-study-center", 296.0 / 465, 342.0 / 773),
+
+    // Cabrillo's current tutoring page places the HUB beneath Building 600.
+    CampusMapMarkerSeed("Cabrillo Aptos Campus", "cabrillo-aptos-600-tutoring-hub", 0.595, 0.298),
+
+    // Gavilan's library and tutoring center share the LI building on the published map.
+    CampusMapMarkerSeed("Gavilan Gilroy Campus", "gavilan-gilroy-li-tutoring-center", 587.0 / 918, 383.0 / 600),
+    CampusMapMarkerSeed("Gavilan Gilroy Campus", "gavilan-gilroy-li-library", 587.0 / 918, 383.0 / 600),
+
+    // Hartnell's Panther Learning Lab is in Student Services, Building B.
+    CampusMapMarkerSeed("Hartnell Main Campus", "hartnell-main-b230-panther-learning-lab", 1110.0 / 1188, 235.0 / 615),
+)
+
 private val campusMapResources = listOf(
     SeedResource("Administration Building", "1", "Administration / Services"),
     SeedResource("Alumni & Visitors Center", "97", "Administration / Services"),
@@ -464,9 +551,20 @@ private val campusMapResources = listOf(
     SeedResource("Sand Hall", "8", "Academic Building"),
     SeedResource("Science Instructional Lab Annex", "50", "Academic Building"),
     SeedResource("Science Research Lab Annex", "13", "Academic Building"),
-    // CSUMB's current public event materials call Building 12 Redwood Hall; retain Student
-    // Center as the formal map name and make the public alias searchable.
+
+    /*
+     * CSUMB's current public event materials call Building 12 Redwood Hall; retain Student
+     * Center as the formal map name and make the public alias searchable.
+     */
     SeedResource("Student Center", "12", "Student Life", aliases = listOf("Redwood Hall")),
+    SeedResource(
+        "Cooperative Learning Center",
+        "508",
+        "Academic Support",
+        description = "Peer tutoring and academic support in the Tanimura & Antle Family Memorial Library, Suite 2125.",
+        officialUrl = clcUrl,
+        aliases = listOf("CLC"),
+    ),
     SeedResource("Student Services", "47", "Student Support"),
     SeedResource("Surf Hall", "6", "Academic Building"),
     SeedResource("Tanimura & Antle Family Memorial Library", "508", "Library", officialUrl = libraryUrl, hours = libraryHours),

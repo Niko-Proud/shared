@@ -42,7 +42,7 @@ interface ScheduleDao {
         SELECT s.scheduleId, s.usrId, s.resourceId, s.scheduleName,
                s.dayOfWeek, s.startTime, s.endTime, s.notes,
                r.campusName, r.buildingName, r.buildingNumber,
-               r.resourceType, r.resourceTag, r.availability,
+               r.resourceType, r.resourceKey, r.availability,
                h.monday, h.tuesday, h.wednesday, h.thursday,
                h.friday, h.saturday, h.sunday
         FROM Schedules s

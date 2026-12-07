@@ -2,6 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import androidx.room3.gradle.RoomExtension
 
 plugins {
+
     // These plugins build the shared Room database and Compose UI for Android and iOS.
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
@@ -44,11 +45,18 @@ kotlin {
     }
     
     sourceSets {
+        getByName("androidDeviceTest").dependencies {
+
+            // Migration fixtures need InstrumentationRegistry to open exported schema assets.
+            implementation(libs.androidx.testExt.junit)
+        }
+
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
         }
         commonMain.dependencies {
+
             // Shared UI, lifecycle, Room, SQLite, and persistent session storage.
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
@@ -65,6 +73,7 @@ kotlin {
             implementation(libs.androidx.datastore.preferences.core)
         }
         commonTest.dependencies {
+
             // Common tests cover database behavior and user-facing Compose behavior.
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)

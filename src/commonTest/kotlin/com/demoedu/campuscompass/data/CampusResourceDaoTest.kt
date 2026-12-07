@@ -19,7 +19,7 @@ class CampusResourceDaoTest {
                     buildingName = "Main Library",
                     buildingNumber = "LIB-100",
                     resourceType = "Study Space",
-                    resourceTag = "library-study",
+                    resourceKey = "library-study",
                     availability = true,
                 ),
             )
@@ -29,7 +29,7 @@ class CampusResourceDaoTest {
                     buildingName = "Science Hall",
                     buildingNumber = "SCI-200",
                     resourceType = "Lab",
-                    resourceTag = "science-lab",
+                    resourceKey = "science-lab",
                     availability = false,
                 ),
             )
@@ -39,7 +39,7 @@ class CampusResourceDaoTest {
                     buildingName = "Main Library Annex",
                     buildingNumber = "LIB-300",
                     resourceType = "Study Space",
-                    resourceTag = "library-annex",
+                    resourceKey = "library-annex",
                 ),
             )
 
@@ -48,9 +48,9 @@ class CampusResourceDaoTest {
             assertEquals("Main Library", dao.getBuildingName(libraryId))
             assertEquals("LIB-100", dao.getBuildingNumber(libraryId))
             assertEquals("Study Space", dao.getResourceType(libraryId))
-            assertEquals("library-study", dao.getResourceTag(libraryId))
+            assertEquals("library-study", dao.getResourceKey(libraryId))
             assertTrue(dao.getAvailability(libraryId) == true)
-            assertEquals(listOf("library-annex", "library-study", "science-lab"), dao.getUniqueResourceTags())
+            assertEquals(listOf("library-annex", "library-study", "science-lab"), dao.getUniqueResourceKeys())
             assertEquals(2, dao.getResourcesAtCampus("North Campus").size)
             assertEquals(listOf("North Campus", "South Campus"), dao.observeCampusNames().first())
             assertEquals(listOf("Lab", "Study Space"), dao.observeResourceTypes().first())
@@ -70,7 +70,7 @@ class CampusResourceDaoTest {
                     buildingName = "Main Library",
                     buildingNumber = "LIB-100",
                     resourceType = "Study Space",
-                    resourceTag = "library-study",
+                    resourceKey = "library-study",
                 ),
             )
             dao.insertResource(
@@ -79,7 +79,7 @@ class CampusResourceDaoTest {
                     buildingName = "Science Hall",
                     buildingNumber = "SCI-200",
                     resourceType = "Lab",
-                    resourceTag = "science-lab",
+                    resourceKey = "science-lab",
                 ),
             )
 

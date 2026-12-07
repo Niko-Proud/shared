@@ -1,35 +1,30 @@
 package com.demoedu.campuscompass
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.demoedu.campuscompass.data.CampusResourceEntity
-import com.demoedu.campuscompass.data.ResourceHoursEntity
+import com.demoedu.campuscompass.data.resourceTagLabel
 
-/** Displays the building information users need when choosing a campus resource. */
+/** A short search hit; the full record belongs to the resource's own detail screen. */
 @Composable
-internal fun ResourceCard(resource: CampusResourceEntity, hours: ResourceHoursEntity?) {
-    Card {
-        Column {
-            // These fields answer the user's basic “where is it and can I use it?” questions.
-            Text(resource.buildingName)
-            Text("Building number: ${resource.buildingNumber}")
-            Text("Campus: ${resource.campusName}")
-            Text("Resource type: ${resource.resourceType}")
-            Text("Available: ${resource.availability}")
-            if (resource.description.isNotBlank()) Text(resource.description)
-            resource.officialUrl?.let { Text("Official information: $it") }
-            hours?.let {
-                // Hours are optional because a resource may be imported before its schedule.
-                Text("Monday: ${it.monday}")
-                Text("Tuesday: ${it.tuesday}")
-                Text("Wednesday: ${it.wednesday}")
-                Text("Thursday: ${it.thursday}")
-                Text("Friday: ${it.friday}")
-                Text("Saturday: ${it.saturday}")
-                Text("Sunday: ${it.sunday}")
-            }
+internal fun ResourceCard(resource: CampusResourceEntity, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().testTag("resource_result_${resource.resourceId}"),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(resource.buildingName, style = MaterialTheme.typography.titleMedium)
+            Text("${resource.campusName} · Building ${resource.buildingNumber}")
+            Text(resourceTagLabel(resource.resourceTag), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
