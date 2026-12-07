@@ -18,7 +18,7 @@ class ScheduleDaoTest {
                     buildingName = "Main Library",
                     buildingNumber = "LIB-100",
                     resourceType = "Study Space",
-                    resourceTag = "library-study",
+                    resourceKey = "library-study",
                 ),
             )
             database.resourceHoursDao().insertHours(
@@ -75,7 +75,7 @@ class ScheduleDaoTest {
                     buildingName = "Library",
                     buildingNumber = "1",
                     resourceType = "Study",
-                    resourceTag = "library",
+                    resourceKey = "library",
                 ),
             )
             val firstSchedule = database.scheduleDao().insertSchedule(

@@ -17,7 +17,7 @@ class ResourceHoursDaoTest {
                     buildingName = "Main Library",
                     buildingNumber = "LIB-100",
                     resourceType = "Study Space",
-                    resourceTag = "library-study",
+                    resourceKey = "library-study",
                 ),
             )
             database.resourceHoursDao().insertHours(

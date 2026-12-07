@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -24,7 +25,7 @@ class CampusDataContractTest {
                     buildingName = "Resource Center",
                     buildingNumber = "TC-1",
                     resourceType = "Student Support",
-                    resourceTag = "test-resource-center",
+                    resourceKey = "test-resource-center",
                     availability = false,
                     description = "A deliberately unavailable test resource.",
                     imageResource = "test_resource_center",
@@ -55,8 +56,10 @@ class CampusDataContractTest {
             assertEquals("campus_map_cabrillo_aptos", aptosMap.imageResource)
             assertTrue(aptosMap.officialUrl.startsWith("https://www.cabrillo.edu/"))
 
-            // Watsonville has no published downloadable image. The null value is intentional:
-            // the app must not substitute Aptos' map or invent an unrelated redirect.
+            /*
+             * Watsonville has no published downloadable image. The null value is intentional:
+             * the app must not substitute Aptos' map or invent an unrelated redirect.
+             */
             val watsonvilleMap = database.campusMapDao()
                 .getMapsAtCampus("Cabrillo Watsonville Center")
                 .single()
@@ -64,6 +67,57 @@ class CampusDataContractTest {
             assertTrue(watsonvilleMap.officialUrl.contains("cabrillo.edu/maps-parking"))
         } finally {
             database.close()
+        }
+    }
+
+    @Test
+    fun mapMarkersRoundTripAndRemainScopedToTheirMap() = runTest {
+        val database = createInMemoryCampusDatabase()
+        try {
+            ensureCampusResources(database)
+            ensureCampusMaps(database)
+
+            val map = database.campusMapDao().getMapsAtCampus("CSUMB Main Campus").single()
+            val library = database.campusResourceDao()
+                .getResourcesAtCampus("CSUMB Main Campus")
+                .single { it.resourceKey == "csumb-508-tanimura-antle-family-memorial-library" }
+            val marker = CampusMapMarkerEntity(
+                mapId = map.mapId,
+                resourceId = library.resourceId,
+                normalizedX = 0.49,
+                normalizedY = 0.61,
+            )
+
+            database.campusMapMarkerDao().upsertMarker(marker)
+
+            assertEquals(marker, database.campusMapMarkerDao().getMarker(map.mapId, library.resourceId))
+            assertEquals(
+                listOf(marker),
+                database.campusMapMarkerDao().getMarkersForMap(map.mapId),
+            )
+            assertNull(database.campusMapMarkerDao().getMarker(map.mapId + 1, library.resourceId))
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun mapMarkersRejectCoordinatesOutsideTheImage() {
+        assertFailsWith<IllegalArgumentException> {
+            CampusMapMarkerEntity(
+                mapId = 1,
+                resourceId = 1,
+                normalizedX = 1.01,
+                normalizedY = 0.5,
+            )
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CampusMapMarkerEntity(
+                mapId = 1,
+                resourceId = 1,
+                normalizedX = 0.5,
+                normalizedY = -0.01,
+            )
         }
     }
 
@@ -78,17 +132,19 @@ class CampusDataContractTest {
             ensureHartnellResources(database)
             ensureUscResources(database)
             ensureCampusMaps(database)
+            ensureCampusMapMarkers(database)
 
             val resources = database.campusResourceDao().observeResources().first()
             assertTrue(resources.isNotEmpty())
-            assertEquals(resources.size, resources.map { it.resourceTag }.toSet().size)
+            assertEquals(resources.size, resources.map { it.resourceKey }.toSet().size)
             resources.forEach { resource ->
+
                 // These fields are the stable identity and user-facing minimum for every card.
                 assertTrue(resource.campusName.isNotBlank())
                 assertTrue(resource.buildingName.isNotBlank())
                 assertTrue(resource.buildingNumber.isNotBlank())
                 assertTrue(resource.resourceType.isNotBlank())
-                assertTrue(resource.resourceTag.isNotBlank())
+                assertTrue(resource.resourceKey.isNotBlank())
                 assertTrue(resource.description.isNotBlank())
                 assertTrue(resource.officialUrl == null || resource.officialUrl.startsWith("https://"))
                 assertTrue(database.resourceHoursDao().getHours(resource.resourceId) != null)
@@ -107,6 +163,30 @@ class CampusDataContractTest {
                 assertTrue(map.description.isNotBlank())
                 assertTrue(map.officialUrl.startsWith("https://"))
             }
+
+            val csumbMap = maps.single { it.campusName == "CSUMB Main Campus" }
+            val clcId = database.campusResourceDao()
+                .getResourceIdByKey("csumb-508-cooperative-learning-center")
+                ?: error("The seeded CSUMB CLC resource must exist before map markers are written")
+            val clcMarker = database.campusMapMarkerDao().getMarker(csumbMap.mapId, clcId)
+                ?: error("CLC must have a marker")
+
+            // Building 508 occupies this region of the bundled 998 x 918 image.
+            assertTrue(clcMarker.normalizedX in 0.59..0.64)
+            assertTrue(clcMarker.normalizedY in 0.58..0.63)
+
+            val businessId = database.campusResourceDao()
+                .getResourceIdByKey("csumb-506-business-information-and-technology")
+                ?: error("Building 506 must exist before its map marker is written")
+            val businessMarker = database.campusMapMarkerDao().getMarker(csumbMap.mapId, businessId)
+                ?: error("Business Information and Technology must have a marker")
+            assertTrue(businessMarker.normalizedX in 0.54..0.59)
+            assertTrue(businessMarker.normalizedY in 0.59..0.63)
+
+            // Count seed-owned placements so a missing campus marker cannot hide in a passing test.
+            assertEquals(11, database.campusMapMarkerDao().getMarkersForMap(csumbMap.mapId).size +
+                maps.filter { it.campusName != "CSUMB Main Campus" }
+                    .sumOf { database.campusMapMarkerDao().getMarkersForMap(it.mapId).size })
         } finally {
             database.close()
         }
@@ -130,21 +210,25 @@ class CampusDataContractTest {
             )
             assertTrue(database.campusMapDao().getMapsAtCampus("Unknown Campus").isEmpty())
 
-            // A resource can exist before hours are published, so the UI receives no schedule
-            // rather than a fabricated default schedule.
+            /*
+             * A resource can exist before hours are published, so the UI receives no schedule
+             * rather than a fabricated default schedule.
+             */
             val resourceWithoutHours = database.campusResourceDao().insertResource(
                 CampusResourceEntity(
                     campusName = "Test Campus",
                     buildingName = "Unscheduled Resource",
                     buildingNumber = "TC-2",
                     resourceType = "Testing",
-                    resourceTag = "test-unscheduled-resource",
+                    resourceKey = "test-unscheduled-resource",
                 ),
             )
             assertNull(database.resourceHoursDao().getHours(resourceWithoutHours))
 
-            // Flow-based catalog reads should still contain only the seeded campus data and the
-            // explicitly inserted test row; no failed lookup may mutate the catalog.
+            /*
+             * Flow-based catalog reads should still contain only the seeded campus data and the
+             * explicitly inserted test row; no failed lookup may mutate the catalog.
+             */
             val resources = database.campusResourceDao().observeResources().first()
             assertTrue(resources.any { it.resourceId == resourceWithoutHours })
             assertTrue(resources.none { it.campusName == "Unknown Campus" })

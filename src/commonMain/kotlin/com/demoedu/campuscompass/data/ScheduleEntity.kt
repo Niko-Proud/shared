@@ -27,13 +27,27 @@ import androidx.room3.PrimaryKey
 data class ScheduleEntity(
     @PrimaryKey(autoGenerate = true)
     val scheduleId: Long = 0,
-    val usrId: Long, // Owns the schedule entry and enforces user-specific results.
-    val resourceId: Long, // Points to the building/resource selected by the user.
-    val scheduleName: String, // User-facing name for the planned item.
-    val dayOfWeek: Int, // Ordered weekday value used by schedule sorting.
-    val startTime: String, // Display-ready start time.
-    val endTime: String, // Display-ready end time.
-    val notes: String? = null, // Optional context for the planned visit.
+
+    // Owns the schedule entry and enforces user-specific results.
+    val usrId: Long,
+
+    // Points to the building/resource selected by the user.
+    val resourceId: Long,
+
+    // User-facing name for the planned item.
+    val scheduleName: String,
+
+    // Ordered weekday value used by schedule sorting.
+    val dayOfWeek: Int,
+
+    // Display-ready start time.
+    val startTime: String,
+
+    // Display-ready end time.
+    val endTime: String,
+
+    // Optional context for the planned visit.
+    val notes: String? = null,
 )
 
 /** Combined schedule and resource data used when a saved schedule is displayed. */
@@ -50,7 +64,7 @@ data class ScheduleWithResource(
     val buildingName: String,
     val buildingNumber: String,
     val resourceType: String,
-    val resourceTag: String,
+    val resourceKey: String,
     val availability: Boolean,
     val monday: String?,
     val tuesday: String?,

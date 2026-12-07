@@ -20,11 +20,15 @@ class CampusResourceSeedTest {
             ensureCampusResources(database)
 
             val resources = database.campusResourceDao().observeResources().first()
-            // The current official CSUMB directory contains 54 service/instructional entries,
-            // 14 residence halls, and 5 sports/recreation entries: 73 resources total.
-            assertEquals(73, resources.size)
 
-            val library = resources.single { it.buildingNumber == "508" }
+            /*
+             * The current official CSUMB directory plus the separately listed CLC resource
+             * contains 74 searchable resources.
+             */
+            assertEquals(74, resources.size)
+            assertTrue(resources.any { it.buildingName == "Cooperative Learning Center" && it.buildingNumber == "508" })
+
+            val library = resources.single { it.resourceKey == "csumb-508-tanimura-antle-family-memorial-library" }
             assertEquals("Library", library.resourceType)
             assertTrue(library.description.contains("Tanimura & Antle Family Memorial Library"))
             assertEquals("https://csumb.edu/library/", library.officialUrl)
@@ -37,8 +41,11 @@ class CampusResourceSeedTest {
 
             ensureCampusMaps(database)
             val maps = database.campusMapDao().observeMaps().first()
-            // The map catalog is an intentional part of the local fixture. A count change should
-            // force this test to be reviewed rather than silently hiding an omitted campus map.
+
+            /*
+             * The map catalog is an intentional part of the local fixture. A count change should
+             * force this test to be reviewed rather than silently hiding an omitted campus map.
+             */
             assertEquals(9, maps.size)
             assertTrue(maps.any { it.campusName == "MPC Monterey Campus" })
             assertEquals("campus_map_csumb", maps.single { it.campusName == "CSUMB Main Campus" }.imageResource)
@@ -105,8 +112,10 @@ class CampusResourceSeedTest {
             assertTrue(cabrillo.any { it.buildingName == "Watsonville Center" && it.campusName == "Cabrillo Watsonville Center" })
             assertTrue(cabrillo.any { it.buildingName == "Student Health Services" && it.officialUrl == "https://www.cabrillo.edu/student-health-services/" })
 
-            // Campus selection is part of the data contract: Aptos results must not leak
-            // Watsonville resources into a student's search results.
+            /*
+             * Campus selection is part of the data contract: Aptos results must not leak
+             * Watsonville resources into a student's search results.
+             */
             val aptosOnly = database.campusResourceDao().getResourcesAtCampus("Cabrillo Aptos Campus")
             assertTrue(aptosOnly.isNotEmpty())
             assertTrue(aptosOnly.all { it.campusName == "Cabrillo Aptos Campus" })
@@ -164,7 +173,7 @@ class CampusResourceSeedTest {
                     buildingName = "Old Library Label",
                     buildingNumber = "508",
                     resourceType = "Old Type",
-                    resourceTag = "csumb-508-tanimura-antle-family-memorial-library",
+                    resourceKey = "csumb-508-tanimura-antle-family-memorial-library",
                     description = "Stale description",
                 ),
             )
@@ -177,8 +186,8 @@ class CampusResourceSeedTest {
             assertEquals("Tanimura & Antle Family Memorial Library", library.buildingName)
             assertEquals("Library", library.resourceType)
             assertTrue(library.description.contains("Tanimura & Antle Family Memorial Library"))
-            assertEquals(73, resources.size)
-            assertEquals(73, resources.count { database.resourceHoursDao().getHours(it.resourceId) != null })
+            assertEquals(74, resources.size)
+            assertEquals(74, resources.count { database.resourceHoursDao().getHours(it.resourceId) != null })
         } finally {
             database.close()
         }
