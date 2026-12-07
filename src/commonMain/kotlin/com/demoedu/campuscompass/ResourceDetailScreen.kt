@@ -40,22 +40,18 @@ internal fun ResourceDetailScreen(
     var detail by remember(database, resourceId) { mutableStateOf<ResourceDetailData?>(null) }
     var loading by remember(database, resourceId) { mutableStateOf(true) }
     var failed by remember(database, resourceId) { mutableStateOf(false) }
+    var locations by remember(database, resourceId) { mutableStateOf<List<MappedResourceLocation>>(emptyList()) }
+    var locationsLoaded by remember(database, resourceId) { mutableStateOf(false) }
+    var locationsFailed by remember(database, resourceId) { mutableStateOf(false) }
 
     // Resolve the current record by ID; search results carry only the selection, not cached details.
     LaunchedEffect(database, resourceId) {
         try {
             val resource = database.campusResourceDao().getResourceById(resourceId)
             if (resource != null) {
-                val markerDao = database.campusMapMarkerDao()
-                val locations = markerDao.getMapsForResource(resourceId).mapNotNull { map ->
-                    markerDao.getMarker(map.mapId, resourceId)?.let { marker ->
-                        MappedResourceLocation(map, marker)
-                    }
-                }
                 detail = ResourceDetailData(
                     resource,
                     database.resourceHoursDao().getHours(resourceId),
-                    locations,
                 )
             }
         } catch (cancelled: CancellationException) {
@@ -64,6 +60,27 @@ internal fun ResourceDetailScreen(
             failed = true
         } finally {
             loading = false
+        }
+    }
+
+    // Marker seeding can finish after a student opens this page; the joined Flow refreshes it.
+    LaunchedEffect(database, resourceId) {
+        val markerDao = database.campusMapMarkerDao()
+        try {
+            markerDao.observeMapsForResource(resourceId).collect { maps ->
+                locations = maps.mapNotNull { map ->
+                    markerDao.getMarker(map.mapId, resourceId)?.let { marker ->
+                        MappedResourceLocation(map, marker)
+                    }
+                }
+                locationsLoaded = true
+                locationsFailed = false
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            locationsLoaded = true
+            locationsFailed = true
         }
     }
     Column(
@@ -79,7 +96,8 @@ internal fun ResourceDetailScreen(
             failed -> Text("Unable to load this resource. Return to results and try again.")
             detail == null -> Text("This resource is no longer available.")
             else -> detail?.let { current ->
-                ResourceDetailContent(current.resource, current.hours, current.locations) { map ->
+                ResourceDetailContent(current.resource, current.hours, locations,
+                    mapLoading = !locationsLoaded, mapFailed = locationsFailed) { map ->
                     onMapClick(current.resource, current.hours, map)
                 }
             }
@@ -90,7 +108,6 @@ internal fun ResourceDetailScreen(
 private data class ResourceDetailData(
     val resource: CampusResourceEntity,
     val hours: ResourceHoursEntity?,
-    val locations: List<MappedResourceLocation>,
 )
 
 internal data class MappedResourceLocation(
@@ -105,6 +122,8 @@ internal fun ResourceDetailContent(
     hours: ResourceHoursEntity?,
     locations: List<MappedResourceLocation> = emptyList(),
     includeMapSection: Boolean = true,
+    mapLoading: Boolean = false,
+    mapFailed: Boolean = false,
     onMapClick: (CampusMapEntity) -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -113,14 +132,15 @@ internal fun ResourceDetailContent(
             Text("Building number: ${resource.buildingNumber}")
             Text("Campus: ${resource.campusName}")
         }
-        DetailSection("Service", "resource_detail_service") {
-            Text("Resource type: ${resourceTagLabel(resource.resourceTag)}")
-            Text(if (resource.availability) "Available" else "Unavailable")
-            if (resource.description.isNotBlank()) Text(resource.description)
-        }
+
+        // Put the location preview next to the building identity so it is visible on arrival.
         if (includeMapSection) {
             DetailSection("Campus map", "resource_detail_maps") {
-                if (locations.isEmpty()) {
+                if (mapLoading) {
+                    Text("Loading map location…")
+                } else if (mapFailed) {
+                    Text("Unable to load this map location. Return to results and try again.")
+                } else if (locations.isEmpty()) {
                     Text("No mapped location is available for this resource yet.")
                 } else {
 
@@ -138,6 +158,11 @@ internal fun ResourceDetailContent(
                     }
                 }
             }
+        }
+        DetailSection("Service", "resource_detail_service") {
+            Text("Resource type: ${resourceTagLabel(resource.resourceTag)}")
+            Text(if (resource.availability) "Available" else "Unavailable")
+            if (resource.description.isNotBlank()) Text(resource.description)
         }
         hours?.let { schedule ->
 

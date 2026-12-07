@@ -29,13 +29,12 @@ class ResourceScreenTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun businessBuildingResultShowsItsHighlightedMapLocation() = runTest {
+    fun businessBuildingResultUpdatesWhenItsMarkerArrivesLater() = runTest {
         val database = createInMemoryCampusDatabase()
         try {
             val userId = database.userDao().insertUser(UserEntity(username = "alex", password = "secret"))
             ensureCampusResources(database)
             ensureCampusMaps(database)
-            ensureCampusMapMarkers(database)
             val businessId = database.campusResourceDao()
                 .getResourceIdByKey("csumb-506-business-information-and-technology")!!
             val map = database.campusMapDao().getMapsAtCampus("CSUMB Main Campus").single()
@@ -47,12 +46,18 @@ class ResourceScreenTest {
                 onNodeWithTag("resource_building_search").performTextInput("Business Information and Technology")
                 onNodeWithTag("resource_search_submit").performClick()
                 onNodeWithTag("resource_result_$businessId").performClick()
+                waitForIdle()
+                onNodeWithText("No mapped location is available for this resource yet.")
+                    .assertIsDisplayed()
+
+                // App startup can seed markers after the result page has already opened.
+                ensureCampusMapMarkers(database)
                 waitUntil(timeoutMillis = 5_000) {
                     onAllNodesWithTag("resource_map_link_${businessId}_${map.mapId}")
                         .fetchSemanticsNodes().isNotEmpty()
                 }
                 onNodeWithContentDescription("Highlighted location on CSUMB Campus Map")
-                    .performScrollTo().assertIsDisplayed()
+                    .assertIsDisplayed()
                 onNodeWithTag("resource_map_link_${businessId}_${map.mapId}")
                     .performScrollTo().assertIsDisplayed()
             }

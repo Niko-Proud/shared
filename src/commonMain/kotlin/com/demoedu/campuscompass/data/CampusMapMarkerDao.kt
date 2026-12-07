@@ -5,6 +5,7 @@ import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Transaction
+import kotlinx.coroutines.flow.Flow
 
 /** Owns the map-to-resource coordinate relationship independently from map metadata. */
 @Dao
@@ -43,6 +44,16 @@ interface CampusMapMarkerDao {
         ORDER BY m.mapName, m.mapId
     """)
     suspend fun getMapsForResource(resourceId: Long): List<CampusMapEntity>
+
+    /** Watch the same campus-safe join so a marker seeded after the page opens appears there. */
+    @Query("""
+        SELECT m.* FROM CampusMaps m
+        JOIN CampusMapMarkers p ON p.mapId = m.mapId
+        JOIN CampusResources r ON r.resourceId = p.resourceId AND r.campusName = m.campusName
+        WHERE r.resourceId = :resourceId AND m.imageResource IS NOT NULL
+        ORDER BY m.mapName, m.mapId
+    """)
+    fun observeMapsForResource(resourceId: Long): Flow<List<CampusMapEntity>>
 
     /**
      * Replaces the coordinate pair for this map/resource key without adding a duplicate.
