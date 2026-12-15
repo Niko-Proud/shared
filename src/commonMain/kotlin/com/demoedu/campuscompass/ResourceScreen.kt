@@ -142,6 +142,8 @@ internal fun ResourceScreen(database: CampusDatabase, userId: Long, onLogout: ()
                      * entire multi-campus catalog immediately after sign-in.
                      */
                     mapResults = emptyList()
+
+                    // The dropdown holds a shared category tag; resourceType holds raw campus wording.
                     results = dao.searchResources(campus, null, query.trim(), resourceTag = type)
                 }
                 hasSearched = true

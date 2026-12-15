@@ -61,6 +61,10 @@ class ResourceScreenTest {
                 }
                 onNodeWithContentDescription("Highlighted location on CSUMB Campus Map")
                     .assertIsDisplayed()
+
+                // The detail preview should focus the selected building before opening a full map.
+                onNodeWithTag("map_viewport").assert(SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription, "Zoomed to selected building"))
                 onNodeWithTag("resource_map_link_${businessId}_${map.mapId}")
                     .performScrollTo().assertIsDisplayed()
             }

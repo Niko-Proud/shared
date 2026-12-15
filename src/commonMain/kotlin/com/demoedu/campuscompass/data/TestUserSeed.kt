@@ -132,12 +132,6 @@ suspend fun ensureCabrilloResources(database: CampusDatabase) {
     ensureCampusDirectoryResources(database, "cabrillo", cabrilloResources)
 }
 
-/**
- * Adds the verified Gavilan, Hartnell, and UC Santa Cruz catalogs used by local testing.
- * A map label is still useful when no dedicated service page exists, so these records keep
- * nullable officialUrl values instead of redirecting students to a guessed department page.
- */
-
 /** Writes only Gavilan's Gilroy catalog, keeping its map labels and source links together. */
 suspend fun ensureGavilanResources(database: CampusDatabase) {
     ensureCampusDirectoryResources(database, "gavilan", gavilanResources)
@@ -157,6 +151,8 @@ suspend fun ensureUscResources(database: CampusDatabase) {
  * Shared idempotent writer for every institution catalog. The stable source key and map label
  * form the resource key, so relaunches update metadata without duplicating rows. The blank
  * CSUMB campus key preserves the original CSUMB keys already used by existing local databases.
+ * A map label can still be useful without a dedicated service page, so missing official URLs
+ * stay null instead of sending students to a guessed page.
  */
 private suspend fun ensureCampusDirectoryResources(
     database: CampusDatabase,

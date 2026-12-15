@@ -118,6 +118,9 @@ val CampusMigrations: Array<Migration> = arrayOf(
         connection.executeSQL("DROP INDEX IF EXISTS index_CampusResources_resourceTag")
         connection.executeSQL("CREATE UNIQUE INDEX index_CampusResources_resourceKey ON CampusResources(resourceKey)")
         connection.executeSQL("ALTER TABLE CampusResources ADD COLUMN resourceTag TEXT NOT NULL DEFAULT 'other'")
+
+        // Backfill the same shared categories used for new seeds, so old rows stay in the filters.
+        // Escape each term before putting it into SQL; some campus labels may contain apostrophes.
         val cases = ResourceCategory.entries.filter { it != ResourceCategory.OTHER }.joinToString(" ") { category ->
             val terms = (category.terms.toList() + category.tag).joinToString(",") { "'${it.replace("'", "''")}'" }
             "WHEN lower(trim(resourceType)) IN ($terms) THEN '${category.tag}'"
