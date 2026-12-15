@@ -111,6 +111,12 @@ suspend fun ensureCampusResources(database: CampusDatabase) {
  * https://www.mpc.edu/about/campus-facilities.html, and the linked MPC service pages below.
  */
 suspend fun ensureMpcResources(database: CampusDatabase) {
+
+    // An older seed grouped these three facilities under 25. Keep existing IDs, schedules,
+    // and aliases when moving them to the building numbers verified on MPC's site plan.
+    database.seedRepairDao().repairTag("mpc-monterey-25-fitness-weight-training-center", "mpc-monterey-24-fitness-weight-training-center")
+    database.seedRepairDao().repairTag("mpc-monterey-25-dance-building", "mpc-monterey-31-dance-building")
+    database.seedRepairDao().repairTag("mpc-monterey-25-adapted-physical-education-building", "mpc-monterey-31-adapted-physical-education-building")
     ensureCampusDirectoryResources(database, "mpc", mpcResources)
 }
 
@@ -241,7 +247,7 @@ suspend fun ensureCampusMaps(database: CampusDatabase) {
 }
 
 /**
- * Writes the curated marker list after resources and maps have been seeded.
+ * Writes the curated building locations after resources and maps have been seeded.
  * Coordinates describe the complete bundled PNG, including any borders or headings.
  * Missing rows are skipped; call again after completing a partial seed to add their markers.
  * Replaces placements for seed-owned resources on the bundled campus maps. Custom resources
@@ -250,6 +256,9 @@ suspend fun ensureCampusMaps(database: CampusDatabase) {
 suspend fun ensureCampusMapMarkers(database: CampusDatabase) {
     val dao = database.campusMapMarkerDao()
     dao.deleteInvalidMarkers()
+
+    // A building has one map position, but every service inside it gets its own marker row.
+    val locations = campusMapLocationSeeds.associateBy { it.campusName to it.locationKey }
 
     // Enumerate the actual catalog, including resources whose seed marker was retired.
     val catalogs = listOf(
@@ -261,8 +270,10 @@ suspend fun ensureCampusMapMarkers(database: CampusDatabase) {
         val key = "$source-$campusPart${resource.number.lowercase()}-${resource.name.slug()}"
         val resourceId = database.campusResourceDao().getResourceIdByKey(key) ?: continue
         val mapId = database.campusMapDao().getMapId(resource.campusName, "Campus map") ?: continue
-        val markers = campusMapMarkerSeeds.filter { it.resourceKey == key && it.campusName == resource.campusName }
-            .map { CampusMapMarkerEntity(mapId, resourceId, it.normalizedX, it.normalizedY) }
+        val location = locations[resource.campusName to resource.mapLocationKey()]
+        val markers = listOfNotNull(location?.let {
+            CampusMapMarkerEntity(mapId, resourceId, it.normalizedX, it.normalizedY)
+        })
         dao.replaceSeedPlacements(resourceId, markers)
     }
 }
@@ -317,12 +328,31 @@ private data class CampusMapSeed(
     val imageResource: String? = null,
 )
 
-private data class CampusMapMarkerSeed(
+private data class CampusMapLocationSeed(
     val campusName: String,
-    val resourceKey: String,
+    val locationKey: String,
     val normalizedX: Double,
     val normalizedY: Double,
 )
+
+private fun CampusSeedRecord.mapLocationKey(): String = when (campusName to name) {
+
+    // These records store a room, a service name, or a broad athletics number instead of the
+    // building label printed on the bundled map. Keep those choices explicit and reviewable.
+    "MPC Monterey Campus" to "Pappas-Phillips Community Stadium" -> "Stadium"
+    "MPC Monterey Campus" to "Swimming Pool" -> "Pool"
+    "MPC Monterey Campus" to "Softball Field" -> "Softball"
+    "MPC Monterey Campus" to "Baseball Field" -> "Baseball"
+    "MPC Monterey Campus" to "Tennis & Pickleball Courts" -> "Tennis"
+    "Cabrillo Aptos Campus" to "STEM Center" -> "800"
+    "Cabrillo Aptos Campus" to "Student Health Services" -> "900"
+    "Cabrillo Aptos Campus" to "Cabrillo Extension Office" -> "2100"
+    "Cabrillo Aptos Campus" to "Small Business Development Center" -> "2100"
+    "Gavilan Gilroy Campus" to "Gym / Adaptive Physical Education" -> "GY"
+    "Hartnell Main Campus" to "Panther Learning Lab" -> "B"
+    "UC Santa Cruz Main Campus" to "Cowell Student Health Center" -> "Student Health Center"
+    else -> number
+}
 
 private val mpcLibraryHours = listOf("8 AM–8 PM", "8 AM–8 PM", "8 AM–8 PM", "8 AM–8 PM", "8 AM–3 PM", "10 AM–2 PM", "See facility website")
 private val mpcHealthHours = listOf("8 AM–5 PM", "8 AM–5 PM", "8 AM–5 PM", "8 AM–5 PM", "8 AM–12 PM", "Closed", "Closed")
@@ -353,15 +383,15 @@ private val mpcResources = listOf(
     MpcSeedResource("monterey", "MPC Monterey Campus", "STEM Tutoring & Study Center", "16", "Academic Support", mpcTutoringUrl),
     MpcSeedResource("monterey", "MPC Monterey Campus", "TRIO Learning Center", "23", "Academic Support", mpcTrioUrl),
     MpcSeedResource("monterey", "MPC Monterey Campus", "Basic Needs Center", "23", "Student Support", mpcBasicNeedsUrl),
-    MpcSeedResource("monterey", "MPC Monterey Campus", "Fitness & Weight Training Center", "25", "Sports & Recreation", mpcCampusFacilitiesUrl, hours = mpcFitnessHours),
+    MpcSeedResource("monterey", "MPC Monterey Campus", "Fitness & Weight Training Center", "24", "Sports & Recreation", mpcCampusFacilitiesUrl, hours = mpcFitnessHours),
     MpcSeedResource("monterey", "MPC Monterey Campus", "Pappas-Phillips Community Stadium", "25", "Sports & Recreation", mpcCampusFacilitiesUrl, hours = mpcStadiumHours),
     MpcSeedResource("monterey", "MPC Monterey Campus", "Swimming Pool", "25", "Sports & Recreation", mpcCampusFacilitiesUrl),
     MpcSeedResource("monterey", "MPC Monterey Campus", "Softball Field", "25", "Sports & Recreation", mpcCampusFacilitiesUrl),
     MpcSeedResource("monterey", "MPC Monterey Campus", "Baseball Field", "25", "Sports & Recreation", mpcCampusFacilitiesUrl),
     MpcSeedResource("monterey", "MPC Monterey Campus", "Gymnasium", "25", "Sports & Recreation", mpcCampusFacilitiesUrl),
     MpcSeedResource("monterey", "MPC Monterey Campus", "Tennis & Pickleball Courts", "25", "Sports & Recreation", mpcCampusFacilitiesUrl),
-    MpcSeedResource("monterey", "MPC Monterey Campus", "Dance Building", "25", "Sports & Recreation", mpcCampusFacilitiesUrl),
-    MpcSeedResource("monterey", "MPC Monterey Campus", "Adapted Physical Education Building", "25", "Sports & Recreation", mpcCampusFacilitiesUrl),
+    MpcSeedResource("monterey", "MPC Monterey Campus", "Dance Building", "31", "Sports & Recreation", mpcCampusFacilitiesUrl),
+    MpcSeedResource("monterey", "MPC Monterey Campus", "Adapted Physical Education Building", "31", "Sports & Recreation", mpcCampusFacilitiesUrl),
     MpcSeedResource("marina", "MPC Marina Campus", "Lobo Hub", "MA-201", "Student Support", "https://www.mpc.edu/about/campuses-and-centers/marina-campus/index.html"),
     MpcSeedResource("seaside", "MPC Public Safety Training Center", "Public Safety Training Center", "PSTC", "Public Safety", mpcMapsUrl),
 )
@@ -477,40 +507,109 @@ private val campusMaps = listOf(
 )
 
 /*
- * These positions use the center of the labeled building on each local PNG. They are deliberately
- * kept separate from resource seeds: one map can host several student services in the same room,
- * and a future map revision may need a new coordinate without changing the service identity.
- * Location references: https://csumb.edu/academics/academic-resources/clc/,
- * https://mpc.edu/student-support/academic-support/tutoring-centers/contact-and-hours.html,
- * https://www.cabrillo.edu/tutoring-and-academic-support/tutoring-center/,
- * https://www.gavilan.edu/student/learningcommons/index.php, and
- * https://www.hartnell.edu/support/tutoring/drop-tutoring.html.
+ * These pixel positions sit in the labeled buildings on the bundled PNGs. A location key is a
+ * building label, not a resource ID: the seeder gives each service in that building its own row.
+ * A missing key means the bundled image cannot establish a trustworthy location for that record.
+ * Map sources are linked from campusMaps above. Room-to-building checks:
+ * https://www.cabrillo.edu/student-health-services/ (room 912 is in building 900),
+ * https://www.cabrillo.edu/maps-parking/ (STEM is 800), and
+ * https://iser.mpc.edu/Standard-IIIB_Evidence_Folder/IIIB1-02_FacilCondAssess.pdf
+ * (fitness is 24; dance and adapted PE are 31), and
+ * https://www.hartnell.edu/support/tutoring/drop-tutoring.html (PLL is in B).
  */
-private val campusMapMarkerSeeds = listOf(
+private fun mapPoint(campus: String, key: String, x: Int, y: Int, width: Int, height: Int) =
+    CampusMapLocationSeed(campus, key, x.toDouble() / width, y.toDouble() / height)
 
-    // CSUMB CLC: Library, Building 508, Suite 2125, confirmed by the official CLC page.
-    CampusMapMarkerSeed("CSUMB Main Campus", "csumb-508-cooperative-learning-center", 610.0 / 998, 558.0 / 918),
-    CampusMapMarkerSeed("CSUMB Main Campus", "csumb-508-tanimura-antle-family-memorial-library", 610.0 / 998, 558.0 / 918),
+private val campusMapLocationSeeds = buildList {
+    fun csumb(key: String, x: Int, y: Int) = add(mapPoint("CSUMB Main Campus", key, x, y, 998, 918))
+    fun monterey(key: String, x: Int, y: Int) = add(mapPoint("MPC Monterey Campus", key, x, y, 465, 773))
+    fun marina(key: String, x: Int, y: Int) = add(mapPoint("MPC Marina Campus", key, x, y, 465, 1020))
+    fun pstc(key: String, x: Int, y: Int) = add(mapPoint("MPC Public Safety Training Center", key, x, y, 570, 1140))
+    fun cabrillo(key: String, x: Int, y: Int) = add(mapPoint("Cabrillo Aptos Campus", key, x, y, 1650, 2550))
+    fun gavilan(key: String, x: Int, y: Int) = add(mapPoint("Gavilan Gilroy Campus", key, x, y, 918, 600))
+    fun hartnell(key: String, x: Int, y: Int) = add(mapPoint("Hartnell Main Campus", key, x, y, 1188, 615))
+    fun ucsc(key: String, x: Int, y: Int) = add(mapPoint("UC Santa Cruz Main Campus", key, x, y, 2488, 3781))
 
-    // Building 506 is the labeled Business Information and Technology building on this PNG.
-    CampusMapMarkerSeed("CSUMB Main Campus", "csumb-506-business-information-and-technology", 565.0 / 998, 558.0 / 918),
+    // CSUMB's numbered buildings are taken from the same 998 x 918 image used by the detail view.
+    csumb("1", 500, 505); csumb("97", 378, 446); csumb("21", 484, 543)
+    csumb("81", 300, 385); csumb("506", 565, 558); csumb("74", 605, 388)
+    csumb("53", 669, 502); csumb("504", 514, 558); csumb("27", 710, 547)
+    csumb("45", 746, 644); csumb("3", 523, 511); csumb("16", 500, 455)
+    csumb("10", 426, 483); csumb("37", 948, 734); csumb("49", 849, 543)
+    csumb("201", 752, 417); csumb("58", 850, 604)
+    csumb("48", 748, 570); csumb("46", 749, 619); csumb("80", 298, 386)
+    csumb("18", 456, 464); csumb("43", 749, 709); csumb("35", 948, 797)
+    csumb("98", 385, 508); csumb("84", 189, 387); csumb("30", 683, 814)
+    csumb("490", 838, 417); csumb("491", 823, 412); csumb("690", 856, 417)
+    csumb("86", 152, 386); csumb("14", 523, 456); csumb("552", 616, 454)
+    csumb("44", 746, 660); csumb("2", 520, 505); csumb("59", 923, 590)
+    csumb("8", 480, 489); csumb("50", 738, 528); csumb("13", 704, 531)
+    csumb("12", 558, 456); csumb("47", 749, 590); csumb("6", 561, 494)
+    csumb("508", 610, 558); csumb("41", 751, 732); csumb("23", 440, 543)
+    csumb("29", 692, 688); csumb("36", 950, 799); csumb("82", 263, 385)
+    csumb("70", 690, 389); csumb("71", 676, 384); csumb("72", 653, 390)
+    csumb("73", 631, 398); csumb("42", 757, 685); csumb("4", 613, 495)
+    csumb("28", 690, 607); csumb("203", 603, 514); csumb("208", 468, 502)
+    csumb("202", 621, 493); csumb("205", 575, 502); csumb("325", 582, 245)
+    csumb("326", 611, 245); csumb("327", 641, 245); csumb("302", 390, 404)
+    csumb("211", 411, 501); csumb("301", 456, 303); csumb("210", 438, 494)
+    csumb("303", 390, 376); csumb("204", 600, 492); csumb("206", 551, 505)
+    csumb("100", 132, 605); csumb("902", 193, 629); csumb("902C", 185, 706)
+    csumb("90", 149, 647)
 
-    // MPC's tutoring, reading/writing, math, and STEM centers are all in Building 16.
-    CampusMapMarkerSeed("MPC Monterey Campus", "mpc-monterey-16-tutoring-academic-success-center", 296.0 / 465, 342.0 / 773),
-    CampusMapMarkerSeed("MPC Monterey Campus", "mpc-monterey-16-reading-writing-center", 296.0 / 465, 342.0 / 773),
-    CampusMapMarkerSeed("MPC Monterey Campus", "mpc-monterey-16-math-learning-center", 296.0 / 465, 342.0 / 773),
-    CampusMapMarkerSeed("MPC Monterey Campus", "mpc-monterey-16-stem-tutoring-study-center", 296.0 / 465, 342.0 / 773),
+    // The Monterey map gives the stadium, pool, and fields their own shapes and positions.
+    monterey("10", 207, 558); monterey("11", 196, 505)
+    monterey("16", 296, 342); monterey("22", 233, 621)
+    monterey("23", 181, 617); monterey("25", 72, 706)
+    monterey("Stadium", 193, 734); monterey("Pool", 145, 659)
+    monterey("Softball", 91, 739); monterey("Baseball", 298, 680)
+    monterey("Tennis", 207, 673); monterey("24", 137, 682)
+    monterey("31", 102, 532)
 
-    // Cabrillo's current tutoring page places the HUB beneath Building 600.
-    CampusMapMarkerSeed("Cabrillo Aptos Campus", "cabrillo-aptos-600-tutoring-hub", 0.595, 0.298),
+    // These centers each have their own local map; the points are inside the labeled facilities.
+    marina("MA-201", 265, 412)
+    pstc("PSTC", 337, 396)
 
-    // Gavilan's library and tutoring center share the LI building on the published map.
-    CampusMapMarkerSeed("Gavilan Gilroy Campus", "gavilan-gilroy-li-tutoring-center", 587.0 / 918, 383.0 / 600),
-    CampusMapMarkerSeed("Gavilan Gilroy Campus", "gavilan-gilroy-li-library", 587.0 / 918, 383.0 / 600),
+    // Cabrillo labels the STEM building 800 and groups the two 2100 offices in one block.
+    cabrillo("SAC East", 1022, 1189); cabrillo("SAC West", 866, 1183)
+    cabrillo("100", 782, 922); cabrillo("300", 570, 1012)
+    cabrillo("800", 1244, 978); cabrillo("900", 1135, 1083)
+    cabrillo("1000", 953, 950); cabrillo("600", 982, 760)
+    cabrillo("HW1", 1456, 1001); cabrillo("HW2", 1450, 1084)
+    cabrillo("1100", 1054, 1408); cabrillo("2000", 1274, 1430)
+    cabrillo("2030", 1268, 1515); cabrillo("2100", 313, 1650)
+    cabrillo("VAPA 1000", 714, 1353); cabrillo("VAPA 2000", 535, 1361)
+    cabrillo("VAPA 3000", 560, 1492); cabrillo("VAPA 5000", 850, 1489)
+    cabrillo("1800", 296, 1446)
 
-    // Hartnell's Panther Learning Lab is in Student Services, Building B.
-    CampusMapMarkerSeed("Hartnell Main Campus", "hartnell-main-b230-panther-learning-lab", 1110.0 / 1188, 235.0 / 615),
-)
+    // The new LSRC is absent from this published Gavilan PNG, so it has no guessed point.
+    gavilan("SC", 483, 302); gavilan("LI", 587, 383)
+    gavilan("HOB", 509, 442); gavilan("GY", 283, 356)
+    gavilan("BU", 656, 305); gavilan("HU", 633, 374)
+    gavilan("LS", 450, 372); gavilan("PH", 499, 371)
+    gavilan("TH", 680, 376); gavilan("CD", 554, 458)
+    gavilan("PA", 839, 359)
+
+    // Hartnell room B230 is within B; S has both the planetarium and STEM Center.
+    hartnell("A", 1019, 153); hartnell("B", 1108, 236)
+    hartnell("C", 1020, 326); hartnell("D", 1100, 396)
+    hartnell("E", 1105, 467); hartnell("F", 976, 501)
+    hartnell("G", 939, 500); hartnell("H", 892, 516)
+    hartnell("J", 741, 498); hartnell("K", 747, 395)
+    hartnell("M", 765, 300); hartnell("N", 867, 304)
+    hartnell("O", 1062, 546); hartnell("R", 686, 188)
+    hartnell("S", 887, 390); hartnell("T", 536, 259)
+
+    // UCSC's image is 2488 x 3781. These are its full-size pixel coordinates, not the
+    // half-size inspection copy; Cowell's health center is separate from Cowell College.
+    ucsc("McHenry", 1260, 1210); ucsc("Student Health Center", 1460, 735)
+    ucsc("Cowell", 1750, 935); ucsc("Stevenson", 2105, 905)
+    ucsc("Crown", 1690, 710); ucsc("Merrill", 1980, 615)
+    ucsc("Porter", 640, 1260); ucsc("Kresge", 450, 920)
+    ucsc("Oakes", 915, 2045); ucsc("Rachel Carson", 710, 1665)
+    ucsc("College Nine", 1440, 390); ucsc("College Ten", 1280, 510)
+    ucsc("PSB", 978, 710); ucsc("SEL", 1067, 760)
+}
 
 private val campusMapResources = listOf(
     SeedResource("Administration Building", "1", "Administration / Services"),

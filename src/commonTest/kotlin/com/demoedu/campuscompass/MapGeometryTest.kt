@@ -25,9 +25,25 @@ class MapGeometryTest {
     }
 
     @Test
+    fun focusTranslationCentersBuildingsOnLandscapeAndPortraitMaps() {
+        val viewport = Size(400f, 400f)
+
+        // The selected building remains centered even when Fit leaves unused margins.
+        assertEquals(Offset(-400f, -200f),
+            focusedMapTranslation(Size(400f, 200f), viewport, 1.0, 1.0, 2f))
+        assertEquals(Offset(300f, 600f),
+            focusedMapTranslation(Size(200f, 400f), viewport, 0.0, 0.0, 3f))
+        assertEquals(Offset.Zero,
+            focusedMapTranslation(Size(200f, 400f), viewport, 0.5, 0.5, 3f))
+    }
+
+    @Test
     fun invalidDimensionsAndCoordinatesFailInsteadOfDrawingOffMap() {
         assertFailsWith<IllegalArgumentException> { fittedMapPoint(Size.Zero, Size(100f, 100f), 0.5, 0.5) }
         assertFailsWith<IllegalArgumentException> { fittedMapPoint(Size(100f, 100f), Size.Zero, 0.5, 0.5) }
         assertFailsWith<IllegalArgumentException> { fittedMapPoint(Size(100f, 100f), Size(100f, 100f), Double.NaN, 0.5) }
+        assertFailsWith<IllegalArgumentException> {
+            focusedMapTranslation(Size(100f, 100f), Size(100f, 100f), 0.5, 0.5, Float.NaN)
+        }
     }
 }
