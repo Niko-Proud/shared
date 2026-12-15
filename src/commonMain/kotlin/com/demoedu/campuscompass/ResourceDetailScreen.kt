@@ -144,12 +144,13 @@ internal fun ResourceDetailContent(
                     Text("No mapped location is available for this resource yet.")
                 } else {
 
-                    // Show this resource's marker here; the full map action stays available for zooming.
+                    // Open the preview focused on this resource, while keeping the full map available.
                     locations.forEach { location ->
                         val map = location.map
                         val image = map.imageResource
                         if (image != null) {
-                            MapImage(image, map.mapName, listOf(location.marker), imageHeight = 260.dp)
+                            MapImage(image, map.mapName, listOf(location.marker),
+                                imageHeight = 260.dp, focusMarker = location.marker)
                         }
                         TextButton(
                             onClick = { onMapClick(map) },
