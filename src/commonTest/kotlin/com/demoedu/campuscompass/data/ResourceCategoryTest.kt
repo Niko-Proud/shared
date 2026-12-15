@@ -38,6 +38,27 @@ class ResourceCategoryTest {
     }
 
     @Test
+    fun freeTextTutoringFindsTheClcWithinItsCampus() = runTest {
+        val db = createInMemoryCampusDatabase()
+        try {
+            ensureCampusResources(db)
+            ensureMpcResources(db)
+            val dao = db.campusResourceDao()
+
+            // A student can type the service they need without knowing the CLC's formal name.
+            val results = dao.searchResources("CSUMB Main Campus", null, "tutoring")
+            assertEquals(listOf("Cooperative Learning Center"), results.map { it.buildingName })
+            assertTrue(results.all { it.campusName == "CSUMB Main Campus" })
+            assertEquals(results, dao.searchResources("CSUMB Main Campus", null, "tutoring", "tutoring"))
+
+            // Descriptions and formal service types should work as search terms too.
+            assertEquals(results, dao.searchResources("CSUMB Main Campus", null, "Suite 2125"))
+            assertEquals(results, dao.searchResources("CSUMB Main Campus", null, "Academic Support"))
+            assertTrue(dao.searchResources("MPC Monterey Campus", null, "Suite 2125").isEmpty())
+        } finally { db.close() }
+    }
+
+    @Test
     fun seededFiltersAreSharedAcrossCampuses() = runTest {
         val db = createInMemoryCampusDatabase()
         try {

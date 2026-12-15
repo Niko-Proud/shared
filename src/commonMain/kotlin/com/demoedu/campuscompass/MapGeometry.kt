@@ -18,3 +18,13 @@ internal fun fittedMapPoint(image: Size, viewport: Size, x: Double, y: Double): 
     return Offset((viewport.width - width) / 2 + width * x.toFloat(),
         (viewport.height - height) / 2 + height * y.toFloat())
 }
+
+/**
+ * graphicsLayer scales around the viewport center. This translation moves the selected
+ * building back to that center after scaling, including any ContentScale.Fit margins.
+ */
+internal fun focusedMapTranslation(image: Size, viewport: Size, x: Double, y: Double, scale: Float): Offset {
+    require(scale.isFinite() && scale >= 1f)
+    val point = fittedMapPoint(image, viewport, x, y)
+    return Offset((viewport.width / 2 - point.x) * scale, (viewport.height / 2 - point.y) * scale)
+}

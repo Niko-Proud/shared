@@ -66,7 +66,10 @@ interface CampusResourceDao {
     @Query("SELECT DISTINCT resourceType FROM CampusResources ORDER BY resourceType")
     fun observeResourceTypes(): Flow<List<String>>
 
-    /** Applies the selected filters and building search in one database query. */
+    /**
+     * Applies campus and category filters before matching free text. Include the shared tag so
+     * "tutoring" finds the CLC even though that word is absent from its formal building name.
+     */
     @Query(
         """
         SELECT * FROM CampusResources
@@ -77,6 +80,9 @@ interface CampusResourceDao {
               :buildingQuery = ''
               OR buildingName LIKE '%' || :buildingQuery || '%'
               OR buildingNumber LIKE '%' || :buildingQuery || '%'
+              OR resourceType LIKE '%' || :buildingQuery || '%'
+              OR resourceTag LIKE '%' || :buildingQuery || '%'
+              OR description LIKE '%' || :buildingQuery || '%'
               OR EXISTS (
                   SELECT 1 FROM CampusResourceAliases aliases
                   WHERE aliases.resourceId = CampusResources.resourceId

@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -25,6 +26,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +53,7 @@ internal fun MapImage(
     description: String,
     markers: List<CampusMapMarkerEntity>,
     imageHeight: Dp = 420.dp,
+    focusMarker: CampusMapMarkerEntity? = null,
 ) {
     val painter = when (imageResource) {
         "campus_map_csumb" -> painterResource(Res.drawable.campus_map_csumb)
@@ -69,12 +72,12 @@ internal fun MapImage(
     }
 
     /*
-     * Scale and translation belong to this map card, so each displayed campus map can be explored
-     * independently instead of one map's zoom level affecting every result on the screen.
+     * The destination map starts near the selected building. Overview maps start at 1x.
+     * Keying by the focus point also resets pan when a different resource opens this composable.
      */
-    var scale by remember(imageResource) { mutableStateOf(1f) }
-    var offsetX by remember(imageResource) { mutableStateOf(0f) }
-    var offsetY by remember(imageResource) { mutableStateOf(0f) }
+    var scale by remember(imageResource, focusMarker) { mutableStateOf(if (focusMarker == null) 1f else 3f) }
+    var panX by remember(imageResource, focusMarker) { mutableStateOf(0f) }
+    var panY by remember(imageResource, focusMarker) { mutableStateOf(0f) }
 
     Column {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -86,8 +89,8 @@ internal fun MapImage(
                 onClick = {
                     scale = (scale - 0.5f).coerceAtLeast(1f)
                     if (scale == 1f) {
-                        offsetX = 0f
-                        offsetY = 0f
+                        panX = 0f
+                        panY = 0f
                     }
                 },
                 modifier = Modifier.testTag("map_zoom_out"),
@@ -95,8 +98,8 @@ internal fun MapImage(
             OutlinedButton(
                 onClick = {
                     scale = 1f
-                    offsetX = 0f
-                    offsetY = 0f
+                    panX = 0f
+                    panY = 0f
                 },
                 modifier = Modifier.testTag("map_zoom_reset"),
             ) { Text("Reset") }
@@ -106,68 +109,74 @@ internal fun MapImage(
                 .fillMaxWidth()
                 .height(imageHeight)
                 .clip(RoundedCornerShape(8.dp))
-                .pointerInput(Unit) {
+                .semantics {
+                    stateDescription = when {
+                        focusMarker != null && scale > 1f -> "Zoomed to selected building"
+                        scale > 1f -> "Zoomed campus map"
+                        else -> "Showing full campus map"
+                    }
+                }
+                .testTag("map_viewport")
+                .pointerInput(imageResource, focusMarker) {
 
                     /*
                      * This handles touch pinch/pan and mouse drag gestures. The visible buttons
                      * provide an equally discoverable zoom path for desktop and emulator users.
-                     * Translation is deliberately left in pixels: graphicsLayer applies it after
-                     * layout, allowing the image to move within the fixed map viewport.
+                     * Pan remains in screen pixels; the selected building's centering offset is
+                     * computed separately from the measured viewport inside graphicsLayer.
                      */
                     detectTransformGestures { _, pan, zoom, _ ->
                         scale = (scale * zoom).coerceIn(1f, 5f)
-                        offsetX += pan.x
-                        offsetY += pan.y
+                        panX += pan.x
+                        panY += pan.y
                         if (scale == 1f) {
-                            offsetX = 0f
-                            offsetY = 0f
+                            panX = 0f
+                            panY = 0f
                         }
                     }
                 },
         ) {
-            Image(
-                painter = painter,
-                contentDescription = description,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
+            Box(Modifier.fillMaxSize().graphicsLayer {
 
-                        /*
-                         * The image is kept inside a clipped viewport so zooming enlarges the map
-                         * without changing the surrounding resource card's layout height.
-                         */
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offsetX
-                        translationY = offsetY
-                    },
-            )
-
-            /*
-             * Convert coordinates inside the fitted image bounds before zooming. The Canvas
-             * and image share a viewport and transform, including their centered margins.
-             */
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offsetX
-                        translationY = offsetY
-                    }
-                    .then(if (markers.isNotEmpty()) Modifier.semantics {
-                        contentDescription = "Highlighted location on $description"
-                    } else Modifier)
-                    .testTag("map_markers"),
-            ) {
-                markers.forEach { marker ->
-                    drawCircle(
-                        color = Color(0xFFD32F2F),
-                        radius = 8.dp.toPx(),
-                        center = fittedMapPoint(painter.intrinsicSize, size, marker.normalizedX, marker.normalizedY),
+                /*
+                 * One transform keeps the image and dots aligned. Compose can inspect layer
+                 * semantics before measuring; defer focus until the viewport has a real size.
+                 */
+                val focus = if (focusMarker != null && scale > 1f && size.width > 0f && size.height > 0f) {
+                    focusedMapTranslation(
+                        painter.intrinsicSize, size, focusMarker.normalizedX, focusMarker.normalizedY, scale,
                     )
+                } else Offset.Zero
+                scaleX = scale
+                scaleY = scale
+                translationX = focus.x + panX
+                translationY = focus.y + panY
+            }) {
+                Image(
+                    painter = painter,
+                    contentDescription = description,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                /*
+                 * The Canvas shares the fitted image bounds. Divide the dot radius by zoom so
+                 * it stays small enough to leave the building number visible at every scale.
+                 */
+                Canvas(
+                    modifier = Modifier.fillMaxSize()
+                        .then(if (markers.isNotEmpty()) Modifier.semantics {
+                            contentDescription = "Highlighted location on $description"
+                        } else Modifier)
+                        .testTag("map_markers"),
+                ) {
+                    markers.forEach { marker ->
+                        drawCircle(
+                            color = Color(0xFFD32F2F).copy(alpha = 0.5f),
+                            radius = 8.dp.toPx() / scale,
+                            center = fittedMapPoint(painter.intrinsicSize, size, marker.normalizedX, marker.normalizedY),
+                        )
+                    }
                 }
             }
         }

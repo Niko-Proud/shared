@@ -54,7 +54,7 @@ internal fun ResourceMapScreen(
             marker == null || map.imageResource == null -> Text("A mapped location is no longer available for this resource.")
             else -> {
                 Text("The red marker shows this resource's building.")
-                MapImage(map.imageResource, map.mapName, listOf(marker!!))
+                MapImage(map.imageResource, map.mapName, listOf(marker!!), focusMarker = marker)
             }
         }
     }

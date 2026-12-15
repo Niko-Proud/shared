@@ -3,6 +3,7 @@ package com.demoedu.campuscompass
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -12,6 +13,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
 import com.demoedu.campuscompass.data.CampusMapEntity
 import com.demoedu.campuscompass.data.CampusMapMarkerEntity
 import com.demoedu.campuscompass.data.CampusResourceEntity
@@ -60,6 +63,32 @@ class ResourceScreenTest {
                     .assertIsDisplayed()
                 onNodeWithTag("resource_map_link_${businessId}_${map.mapId}")
                     .performScrollTo().assertIsDisplayed()
+            }
+        } finally { database.close() }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun tutoringSearchShowsTheClcByItsServiceTag() = runTest {
+        val database = createInMemoryCampusDatabase()
+        try {
+            val userId = database.userDao().insertUser(UserEntity(username = "alex", password = "secret"))
+            ensureCampusResources(database)
+            val clcId = database.campusResourceDao()
+                .getResourceIdByKey("csumb-508-cooperative-learning-center")!!
+
+            runComposeUiTest {
+                setContent { MaterialTheme { ResourceScreen(database, userId, onLogout = {}) } }
+                waitForIdle()
+                onNodeWithTag("resource_campus_filter").performClick()
+                onNodeWithText("CSUMB Main Campus").performClick()
+                onNodeWithTag("resource_building_search").performTextInput("tutoring")
+                onNodeWithTag("resource_search_submit").performClick()
+                waitUntil(timeoutMillis = 5_000) {
+                    onAllNodesWithTag("resource_result_$clcId").fetchSemanticsNodes().isNotEmpty()
+                }
+                onNodeWithTag("resource_result_$clcId").assertIsDisplayed()
+                onNodeWithText("No matching resources were found.").assertDoesNotExist()
             }
         } finally { database.close() }
     }
@@ -172,8 +201,13 @@ class ResourceScreenTest {
                 onNodeWithText("Monday: 08:00-20:00").performScrollTo().assertIsDisplayed()
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("map_markers").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithTag("map_markers").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("map_viewport").assert(SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription, "Zoomed to selected building"))
                 onNodeWithTag("map_zoom_in").performScrollTo().performClick()
                 onNodeWithTag("map_zoom_out").performClick()
+                onNodeWithTag("map_zoom_reset").performClick()
+                onNodeWithTag("map_viewport").assert(SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription, "Showing full campus map"))
                 onNodeWithTag("map_back").performScrollTo().performClick()
                 onNodeWithTag("resource_detail_screen").assertIsDisplayed()
                 waitUntil(timeoutMillis = 5_000) {

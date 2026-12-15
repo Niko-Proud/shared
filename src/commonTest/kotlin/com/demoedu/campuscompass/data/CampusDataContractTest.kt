@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -183,10 +184,53 @@ class CampusDataContractTest {
             assertTrue(businessMarker.normalizedX in 0.54..0.59)
             assertTrue(businessMarker.normalizedY in 0.59..0.63)
 
-            // Count seed-owned placements so a missing campus marker cannot hide in a passing test.
-            assertEquals(11, database.campusMapMarkerDao().getMarkersForMap(csumbMap.mapId).size +
-                maps.filter { it.campusName != "CSUMB Main Campus" }
-                    .sumOf { database.campusMapMarkerDao().getMarkersForMap(it.mapId).size })
+            /*
+             * Every resource whose location is visible on a bundled map needs its own marker.
+             * These exceptions either have no physical point on that PNG or no image at all.
+             */
+            val unmapped = mapOf(
+                "CSUMB Main Campus" to setOf("Stadium Restrooms"),
+                "MPC Monterey Campus" to setOf("Facilities Building"),
+                "Gavilan Gilroy Campus" to setOf("Library and Student Resource Center"),
+                "Hartnell Main Campus" to setOf("Facilities Services"),
+                "UC Santa Cruz Main Campus" to setOf("Campus Transit"),
+            )
+            for (map in maps) {
+                val markers = database.campusMapMarkerDao().getMarkersForMap(map.mapId)
+                val expectedIds = if (map.imageResource == null) emptySet() else resources
+                    .filter { it.campusName == map.campusName && it.buildingName !in unmapped[map.campusName].orEmpty() }
+                    .map { it.resourceId }
+                    .toSet()
+                assertEquals(expectedIds, markers.map { it.resourceId }.toSet(), map.campusName)
+                assertEquals(markers.size, markers.map { it.resourceId }.toSet().size, map.campusName)
+            }
+
+            // Co-located services retain distinct rows even though the map point is shared.
+            suspend fun marker(campus: String, name: String): CampusMapMarkerEntity {
+                val map = maps.single { it.campusName == campus }
+                val resource = resources.single { it.campusName == campus && it.buildingName == name }
+                return database.campusMapMarkerDao().getMarker(map.mapId, resource.resourceId)
+                    ?: error("$name needs a marker on $campus")
+            }
+            suspend fun assertSharedLocation(campus: String, first: String, second: String) {
+                val firstMarker = marker(campus, first)
+                val secondMarker = marker(campus, second)
+                assertNotEquals(firstMarker.resourceId, secondMarker.resourceId)
+                assertEquals(firstMarker.normalizedX, secondMarker.normalizedX)
+                assertEquals(firstMarker.normalizedY, secondMarker.normalizedY)
+            }
+            assertSharedLocation("CSUMB Main Campus", "Cooperative Learning Center", "Tanimura & Antle Family Memorial Library")
+            assertSharedLocation("MPC Monterey Campus", "Library and Technology Center", "Math Learning Center")
+            assertSharedLocation("MPC Monterey Campus", "Student Services Building", "Access Resource Center")
+            assertSharedLocation("MPC Monterey Campus", "Dance Building", "Adapted Physical Education Building")
+            assertSharedLocation("Cabrillo Aptos Campus", "Cabrillo Extension Office", "Small Business Development Center")
+            assertSharedLocation("Gavilan Gilroy Campus", "Tutoring Center", "Library")
+            assertSharedLocation("Hartnell Main Campus", "Student Services", "Panther Learning Lab")
+
+            // The health center and Cowell College share a seed label, but occupy different sites.
+            val health = marker("UC Santa Cruz Main Campus", "Cowell Student Health Center")
+            val college = marker("UC Santa Cruz Main Campus", "Cowell College")
+            assertNotEquals(health.normalizedX to health.normalizedY, college.normalizedX to college.normalizedY)
         } finally {
             database.close()
         }

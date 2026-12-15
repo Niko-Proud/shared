@@ -120,7 +120,7 @@ internal fun ResourceScreen(database: CampusDatabase, userId: Long, onLogout: ()
                 results = emptyList()
                 mapResults = emptyList()
             },
-            label = { Text("Search building name or number") },
+            label = { Text("Search buildings or services") },
             modifier = Modifier.fillMaxWidth().testTag("resource_building_search"),
         )
 

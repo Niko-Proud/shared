@@ -25,6 +25,42 @@ class SeedRepairTest {
     }
 
     @Test
+    fun mpcFacilityCorrectionsKeepExistingRowsAndSavedHours() = runTest {
+        val db = createInMemoryCampusDatabase()
+        try {
+            val corrections = listOf(
+                Triple("Fitness & Weight Training Center", "24", "fitness-weight-training-center"),
+                Triple("Dance Building", "31", "dance-building"),
+                Triple("Adapted Physical Education Building", "31", "adapted-physical-education-building"),
+            )
+            val oldIds = corrections.associate { (name, _, slug) ->
+                slug to db.campusResourceDao().insertResource(
+                    CampusResourceEntity(
+                        campusName = "MPC Monterey Campus",
+                        buildingName = name,
+                        buildingNumber = "25",
+                        resourceType = "Sports & Recreation",
+                        resourceKey = "mpc-monterey-25-$slug",
+                    ),
+                )
+            }
+            val fitnessId = oldIds.getValue("fitness-weight-training-center")
+            db.resourceHoursDao().insertHours(ResourceHoursEntity(fitnessId, "custom", "", "", "", "", "", ""))
+
+            ensureMpcResources(db)
+            ensureMpcResources(db)
+
+            for ((_, number, slug) in corrections) {
+                assertNull(db.campusResourceDao().getResourceIdByKey("mpc-monterey-25-$slug"))
+                val id = oldIds.getValue(slug)
+                assertEquals(id, db.campusResourceDao().getResourceIdByKey("mpc-monterey-$number-$slug"))
+                assertEquals(number, db.campusResourceDao().getBuildingNumber(id))
+            }
+            assertEquals("custom", db.resourceHoursDao().getHours(fitnessId)?.monday)
+        } finally { db.close() }
+    }
+
+    @Test
     fun duplicateRepairTransfersScheduleBeforeRemovingOldRow() = runTest {
         val db = createInMemoryCampusDatabase()
         try {
@@ -55,7 +91,10 @@ class SeedRepairTest {
             ensureCampusMaps(db)
             val map = db.campusMapDao().getMapsAtCampus("CSUMB Main Campus").single()
             val other = db.campusMapDao().getMapsAtCampus("MPC Monterey Campus").single()
-            val retired = db.campusResourceDao().getResourcesAtCampus("CSUMB Main Campus").first { it.buildingNumber == "1" }
+
+            // Building 95 has no identifiable point on the bundled CSUMB PNG. A stale marker
+            // from an earlier seed must disappear when the current catalog is applied.
+            val retired = db.campusResourceDao().getResourcesAtCampus("CSUMB Main Campus").first { it.buildingNumber == "95" }
             val custom = db.campusResourceDao().insertResource(resource("custom"))
             val markers = db.campusMapMarkerDao()
             markers.upsertMarker(CampusMapMarkerEntity(map.mapId, retired.resourceId, 0.1, 0.1))
